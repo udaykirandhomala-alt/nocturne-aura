@@ -4,48 +4,56 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 void main() {
-  runApp(const NocturneAuraApp());
+  runApp(const MayaConnectApp());
 }
 
-class NocturneTheme {
-  static const Color bgObsidian = Color(0xFF050507);
-  static const Color glowIndigo = Color(0xFF0F1A3D);
-  static const Color surfaceCharcoal = Color(0xFF16171B);
-  static const Color surfacePill = Color(0xFF20222A);
-  static const Color bubbleSent = Color(0xFF1E2D5E);
+class IndigoCalmTheme {
+  static const Color bgObsidian = Color(0xFF050509);
+  static const Color glowIndigo = Color(0xFF1A1448);
+  static const Color glowPurple = Color(0xFF120E30);
+  static const Color surfaceCharcoal = Color(0xFF15161E);
+  static const Color surfacePill = Color(0xFF202230);
+  static const Color bubbleSent = Color(0xFF282068);
   static const Color textPrimary = Color(0xFFF1F3F5);
-  static const Color textSecondary = Color(0xFF8E929F);
+  static const Color textSecondary = Color(0xFF9296A8);
   static const Color statusOnline = Color(0xFF34C759);
+  static const Color statusWarning = Color(0xFFFBBC05);
   static const Color actionDanger = Color(0xFFD93848);
 
   static const SweepGradient prismGradient = SweepGradient(
     colors: [
+      Color(0xFF6366F1),
       Color(0xFF4285F4),
       Color(0xFF34A853),
       Color(0xFFFBBC05),
       Color(0xFFEA4335),
-      Color(0xFF4285F4),
+      Color(0xFF6366F1),
     ],
   );
 }
 
 enum MatchMode { chat, voice, video }
 
+enum IdentityMode { anonymous, profile }
+
+enum DeliveryState { sending, queued, delivered, seen }
+
 class RandomProfile {
   final String name;
-  final String tag;
+  final String handle;
   final String country;
+  final String tag;
 
-  const RandomProfile(this.name, this.tag, this.country);
+  const RandomProfile(this.name, this.handle, this.country, this.tag);
 }
 
 const List<RandomProfile> _sampleProfiles = [
-  RandomProfile('Stranger #408', 'Music & Travel', 'India'),
-  RandomProfile('Alex', 'Late night chat', 'Canada'),
-  RandomProfile('Kira', 'Gaming & Anime', 'Japan'),
-  RandomProfile('Rohan', 'Tech & Movies', 'India'),
-  RandomProfile('Elena', 'Books & Coffee', 'Germany'),
-  RandomProfile('Sam', 'Just talking', 'UK'),
+  RandomProfile('Stranger #408', '@anon_408', 'India', 'Music & Travel'),
+  RandomProfile('Alex', '@alex_k', 'Canada', 'Late night chat'),
+  RandomProfile('Kira', '@kira_m', 'Japan', 'Gaming & Anime'),
+  RandomProfile('Rohan', '@rohan_v', 'India', 'Tech & Movies'),
+  RandomProfile('Elena', '@elena_s', 'Germany', 'Books & Coffee'),
+  RandomProfile('Sam', '@sam_b', 'UK', 'Just talking'),
 ];
 
 RandomProfile _pickRandomProfile([String? excludeName]) {
@@ -54,20 +62,26 @@ RandomProfile _pickRandomProfile([String? excludeName]) {
   return pool[rng.nextInt(pool.length)];
 }
 
-class NocturneAuraApp extends StatelessWidget {
-  const NocturneAuraApp({super.key});
+String _generateSessionId() {
+  final rng = Random();
+  final code = List.generate(6, (_) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[rng.nextInt(32)]).join();
+  return 'MC-$code';
+}
+
+class MayaConnectApp extends StatelessWidget {
+  const MayaConnectApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Nocturne Aura',
+      title: 'Maya Connect',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: NocturneTheme.bgObsidian,
+        scaffoldBackgroundColor: IndigoCalmTheme.bgObsidian,
         colorScheme: const ColorScheme.dark(
-          surface: NocturneTheme.surfaceCharcoal,
-          primary: NocturneTheme.bubbleSent,
+          surface: IndigoCalmTheme.surfaceCharcoal,
+          primary: IndigoCalmTheme.bubbleSent,
         ),
       ),
       home: const MatchLobbyScreen(),
@@ -90,7 +104,7 @@ class AmbientScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: NocturneTheme.bgObsidian,
+      backgroundColor: IndigoCalmTheme.bgObsidian,
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
       body: Stack(
         children: [
@@ -99,10 +113,11 @@ class AmbientScaffold extends StatelessWidget {
               decoration: BoxDecoration(
                 gradient: RadialGradient(
                   center: glowAlignment,
-                  radius: 1.15,
+                  radius: 1.2,
                   colors: [
-                    NocturneTheme.glowIndigo.withValues(alpha: 0.65),
-                    NocturneTheme.bgObsidian,
+                    IndigoCalmTheme.glowIndigo.withValues(alpha: 0.72),
+                    IndigoCalmTheme.glowPurple.withValues(alpha: 0.35),
+                    IndigoCalmTheme.bgObsidian,
                   ],
                 ),
               ),
@@ -125,7 +140,7 @@ void _dismissKeyboard() {
   FocusManager.instance.primaryFocus?.unfocus();
 }
 
-// -------------------- 1. MATCH LOBBY SCREEN --------------------
+// -------------------- 1. LOBBY SCREEN --------------------
 
 class MatchLobbyScreen extends StatefulWidget {
   const MatchLobbyScreen({super.key});
@@ -136,6 +151,7 @@ class MatchLobbyScreen extends StatefulWidget {
 
 class _MatchLobbyScreenState extends State<MatchLobbyScreen> {
   MatchMode _selectedMode = MatchMode.chat;
+  IdentityMode _identityMode = IdentityMode.anonymous;
   bool _searching = false;
   Timer? _searchTimer;
 
@@ -147,18 +163,23 @@ class _MatchLobbyScreenState extends State<MatchLobbyScreen> {
     _searchTimer = Timer(const Duration(milliseconds: 1400), () {
       if (!mounted) return;
       final profile = _pickRandomProfile();
+      final sessionId = _generateSessionId();
       setState(() => _searching = false);
 
       Widget destination;
       switch (_selectedMode) {
         case MatchMode.chat:
-          destination = ChatScreen(profile: profile);
+          destination = ChatScreen(
+            profile: profile,
+            sessionId: sessionId,
+            identityMode: _identityMode,
+          );
           break;
         case MatchMode.voice:
-          destination = VoiceCallScreen(profile: profile);
+          destination = VoiceCallScreen(profile: profile, sessionId: sessionId);
           break;
         case MatchMode.video:
-          destination = VideoCallScreen(profile: profile);
+          destination = VideoCallScreen(profile: profile, sessionId: sessionId);
           break;
       }
 
@@ -189,30 +210,42 @@ class _MatchLobbyScreenState extends State<MatchLobbyScreen> {
             // Top bar
             Row(
               children: [
-                const Text(
-                  'Nocturne',
-                  style: TextStyle(
-                    color: NocturneTheme.textPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.4,
-                  ),
+                const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Maya Connect',
+                      style: TextStyle(
+                        color: IndigoCalmTheme.textPrimary,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                    Text(
+                      'From Strangers to Friends',
+                      style: TextStyle(
+                        color: IndigoCalmTheme.textSecondary,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
                 ),
                 const Spacer(),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: NocturneTheme.surfaceCharcoal,
+                    color: IndigoCalmTheme.surfaceCharcoal,
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.circle, size: 8, color: NocturneTheme.statusOnline),
-                      SizedBox(width: 6),
+                      Icon(Icons.timer_outlined, size: 13, color: IndigoCalmTheme.textSecondary),
+                      SizedBox(width: 4),
                       Text(
-                        'Online Match',
-                        style: TextStyle(color: NocturneTheme.textSecondary, fontSize: 12),
+                        '48h / 60s',
+                        style: TextStyle(color: IndigoCalmTheme.textSecondary, fontSize: 11),
                       ),
                     ],
                   ),
@@ -226,33 +259,35 @@ class _MatchLobbyScreenState extends State<MatchLobbyScreen> {
               padding: EdgeInsets.all(_searching ? 6 : 3),
               decoration: const BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: NocturneTheme.prismGradient,
+                gradient: IndigoCalmTheme.prismGradient,
               ),
               child: CircleAvatar(
                 radius: _searching ? 62 : 54,
-                backgroundColor: NocturneTheme.bgObsidian,
+                backgroundColor: IndigoCalmTheme.bgObsidian,
                 child: _searching
                     ? const SizedBox(
                         width: 32,
                         height: 32,
                         child: CircularProgressIndicator(
                           strokeWidth: 2.5,
-                          color: NocturneTheme.textPrimary,
+                          color: IndigoCalmTheme.textPrimary,
                         ),
                       )
-                    : const Icon(
-                        Icons.public_rounded,
+                    : Icon(
+                        _identityMode == IdentityMode.anonymous
+                            ? Icons.masks_outlined
+                            : Icons.public_rounded,
                         size: 46,
-                        color: NocturneTheme.textPrimary,
+                        color: IndigoCalmTheme.textPrimary,
                       ),
               ),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 24),
             Text(
               _searching ? 'Finding someone online...' : 'Meet someone new',
               textAlign: TextAlign.center,
               style: const TextStyle(
-                color: NocturneTheme.textPrimary,
+                color: IndigoCalmTheme.textPrimary,
                 fontSize: 26,
                 fontWeight: FontWeight.w500,
                 letterSpacing: -0.5,
@@ -261,17 +296,44 @@ class _MatchLobbyScreenState extends State<MatchLobbyScreen> {
             const SizedBox(height: 8),
             Text(
               _searching
-                  ? 'Connecting you via ${_selectedMode.name}'
-                  : 'Pick a mode and jump into a random conversation',
+                  ? 'Pairing via ${_selectedMode.name} as ${_identityMode.name}'
+                  : 'Choose your identity and start a protected session',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: NocturneTheme.textSecondary, fontSize: 14),
+              style: const TextStyle(color: IndigoCalmTheme.textSecondary, fontSize: 14),
+            ),
+            const SizedBox(height: 20),
+            // Identity toggle
+            Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: IndigoCalmTheme.surfaceCharcoal,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _ModeTab(
+                    label: 'Anonymous',
+                    icon: Icons.visibility_off_outlined,
+                    selected: _identityMode == IdentityMode.anonymous,
+                    onTap: () => setState(() => _identityMode = IdentityMode.anonymous),
+                  ),
+                  _ModeTab(
+                    label: 'Profile',
+                    icon: Icons.person_outline,
+                    selected: _identityMode == IdentityMode.profile,
+                    onTap: () => setState(() => _identityMode = IdentityMode.profile),
+                  ),
+                ],
+              ),
             ),
             const Spacer(),
             // Mode selector pill
             Container(
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
-                color: NocturneTheme.surfaceCharcoal,
+                color: IndigoCalmTheme.surfaceCharcoal,
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
               ),
@@ -299,7 +361,7 @@ class _MatchLobbyScreenState extends State<MatchLobbyScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             // Start / Cancel button
             SizedBox(
               width: double.infinity,
@@ -308,6 +370,261 @@ class _MatchLobbyScreenState extends State<MatchLobbyScreen> {
                 onPressed: _searching ? _cancelMatching : _startMatching,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _searching
+                      ? IndigoCalmTheme.actionDanger
+                      : IndigoCalmTheme.bubbleSent,
+                  foregroundColor: IndigoCalmTheme.textPrimary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  elevation: 0,
+                ),
+                child: Text(
+                  _searching
+                      ? 'Cancel Search'
+                      : 'Start Random ${_selectedMode.name[0].toUpperCase()}${_selectedMode.name.substring(1)}',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Demo UI • Voice/video & live backend planned in Phase 2–4',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: IndigoCalmTheme.textSecondary, fontSize: 11),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ModeTab extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ModeTab({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+        decoration: BoxDecoration(
+          color: selected ? IndigoCalmTheme.surfacePill : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: selected ? IndigoCalmTheme.textPrimary : IndigoCalmTheme.textSecondary,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: selected ? IndigoCalmTheme.textPrimary : IndigoCalmTheme.textSecondary,
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// -------------------- 2. RANDOM CHAT SCREEN --------------------
+
+class ChatMessage {
+  final String id;
+  final String text;
+  final bool isSent;
+  final DateTime sentAt;
+  DeliveryState status;
+  DateTime? firstSeenAt;
+
+  ChatMessage({
+    required this.id,
+    required this.text,
+    required this.isSent,
+    required this.sentAt,
+    this.status = DeliveryState.sending,
+    this.firstSeenAt,
+  });
+
+  bool isExpired(DateTime now) {
+    if (firstSeenAt != null) {
+      return now.difference(firstSeenAt!).inSeconds >= 60;
+    }
+    return now.difference(sentAt).inHours >= 48;
+  }
+
+  String expiryLabel(DateTime now) {
+    if (firstSeenAt != null) {
+      final left = (60 - now.difference(firstSeenAt!).inSeconds).clamp(0, 60);
+      return '${left}s';
+    }
+    final hoursLeft = (48 - now.difference(sentAt).inHours).clamp(0, 48);
+    return '${hoursLeft}h';
+  }
+}
+
+class ChatScreen extends StatefulWidget {
+  final RandomProfile profile;
+  final String sessionId;
+  final IdentityMode identityMode;
+
+  const ChatScreen({
+    super.key,
+    required this.profile,
+    required this.sessionId,
+    required this.identityMode,
+  });
+
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> {
+  final TextEditingController _controller = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  late RandomProfile _profile;
+  late String _sessionId;
+  late List<ChatMessage> _messages;
+  bool _friendRequestSent = false;
+  Timer? _expiryTicker;
+
+  @override
+  void initState() {
+    super.initState();
+    _profile = widget.profile;
+    _sessionId = widget.sessionId;
+    _initSessionMessages();
+
+    _expiryTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final now = DateTime.now();
+      setState(() {
+        _messages.removeWhere((m) => m.isExpired(now));
+      });
+    });
+  }
+
+  void _initSessionMessages() {
+    final now = DateTime.now();
+    _messages = [
+      ChatMessage(
+        id: 'sys-${now.millisecondsSinceEpoch}',
+        text: 'Session $_sessionId • Connected with ${_profile.name} (${_profile.country}).',
+        isSent: false,
+        sentAt: now,
+        status: DeliveryState.seen,
+        firstSeenAt: now,
+      ),
+    ];
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  void _sendMessage() {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+
+    final now = DateTime.now();
+    final msg = ChatMessage(
+      id: 'm-${now.microsecondsSinceEpoch}',
+      text: text,
+      isSent: true,
+      sentAt: now,
+      status: DeliveryState.sending,
+    );
+
+    setState(() {
+      _messages.add(msg);
+      _controller.clear();
+    });
+    _scrollToBottom();
+
+    // Simulate delivery -> seen transitions (48h -> 60s expiry rule)
+    Future.delayed(const Duration(milliseconds: 600), () {
+      if (!mounted) return;
+      setState(() => msg.status = DeliveryState.delivered);
+    });
+    Future.delayed(const Duration(milliseconds: 2400), () {
+      if (!mounted) return;
+      setState(() {
+        msg.status = DeliveryState.seen;
+        msg.firstSeenAt ??= DateTime.now();
+      });
+    });
+  }
+
+  void _nextRandomPerson() {
+    _dismissKeyboard();
+    setState(() {
+      _profile = _pickRandomProfile(_profile.name);
+      _sessionId = _generateSessionId();
+      _friendRequestSent = false;
+      _initSessionMessages();
+    });
+    _scrollToBottom();
+  }
+
+  void _openCall(Widget screen) {
+    _dismissKeyboard();
+    Future.delayed(const Duration(milliseconds: 80), () {
+      if (!mounted) return;
+      Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+    });
+  }
+
+  void _showSafetyDialog(String action) {
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: IndigoCalmTheme.surfaceCharcoal,
+        title: Text('$action ${_profile.name}?', style: const TextStyle(color: IndigoCalmTheme.textPrimary)),
+        content: Text(
+          action == 'Block'
+              ? 'They will no longer be able to match or message you.'
+              : 'Our moderation team will review this report under Maya Connect community guidelines.',
+          style: const TextStyle(color: IndigoCalmTheme.textSecondary, fontSize: 14),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel', style: TextStyle(color: IndigoCalmTheme.textSecondary)),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  backgroundColor: IndigoCalmTheme.surfacePill,
+                  contentrching
                       ? NocturneTheme.actionDanger
                       : NocturneTheme.bubbleSent,
                   foregroundColor: NocturneTheme.textPrimary,
